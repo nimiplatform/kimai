@@ -1,0 +1,80 @@
+schema_version: 2
+manifest_role: submitted-input
+profile: standalone
+app_id: io.github.nimiplatform.kimai
+public_slug: kimai
+carriers:
+  - managed-web
+  - web
+routing_mode: spa
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: Kimai
+    summary: Local-first freelance billable time tracker and timesheet studio with a live stopwatch, weekly hours grid, customer/project budgets, CSV/JSON export, on-demand AI Timesheet & Client Report Assistant, and cross-app InvoiceShelf & ezBookkeeping integration.
+  zh:
+    display_name: Kimai 自由职业计费工时簿
+    summary: 本地优先的自由职业计费工时与项目预算工作室，支持实时秒表计时、周工时日历、客户与项目预算追踪、CSV/JSON 导出、按需 Nimi AI 工时报告助手，以及跨应用开票与记账联动。
+app_access:
+  - runtime.consume
+  - integration.provide
+  - integration.consume
+ai_slots:
+  - slot_id: billing_assistant
+    capability_contract: text.generate
+    label: AI Timesheet & Client Report Assistant
+    description: Turns raw timesheet logs into client weekly summaries and invoice narratives, and parses natural-language work notes into structured timesheet entries.
+    required: true
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4456
+  web:
+    command: pnpm run dev:web
+    local_port: 4456
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories:
+      - financial
+  high_impact_decision_uses: []
+metadata:
+  icon: assets/icon.png
+  author: Kevin Papst and Kimai contributors; Nimi adaptation contributors
+  homepage_url: https://github.com/nimiplatform/kimai
+  support_url: https://github.com/nimiplatform/kimai/issues

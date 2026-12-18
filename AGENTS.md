@@ -1,130 +1,27 @@
-# Kimai Core Agent Guide
+# AGENTS.md
 
-Use this file when working in the Kimai core repository.
+## Kimai Nimi App Notes
 
-## Stack
+- Local-first React + TypeScript + Vite 6 + Tailwind v4 adaptation of [Kimai](https://github.com/kimai/kimai) (v2.76.0, AGPL-3.0-or-later).
+- Data lives in browser `localStorage` under `kimai_nimi_workspace_v1`; never clear user timesheets on transient `<nimi-shell>` disconnects.
+- Nimi AI (`billing_assistant`) and ezBookkeeping (`io.github.nimiplatform.ezbookkeeping.ledger.v1`) are gated on demand via `requireNimiRuntime()`; `io.github.nimiplatform.kimai.timesheets.v1` (`timesheets.list_unbilled`) registers passively when connected.
 
-- Kimai is a professional open source time-tracking application
-- PHP versions: 8.2, 8.3, 8.4, 8.5
-- Main framework: Symfony 6.4
-- Core libraries: Doctrine, Twig
-- API libraries: FOSRestBundle, NelmioApiDocBundle
-- Frontend: Bootstrap with Tabler.io
-- Frontend build: Webpack Encore via `symfony/webpack-encore`
-- Package managers: Composer and pnpm
-- Tests: PHPUnit
-- Code styles: PhpCsFixer
-- Static analysis: PHPStan
-- Project information in README.md
-- Translations managed with Weblate online service
+<!-- nimicoding:managed:agents:start -->
+# Nimi Coding Managed Block
 
-## Scope
+- Canonical product authority lives under `.nimi/spec/**` (`*.authority.yaml` or `*.authority.md` only). Keep derived and local verification output under `.nimi/local/**`; it is never product authority.
+- Invoke the pinned project-local CLI as `pnpm exec nimicoding` from the repository root (never a global `nimicoding` binary in `PATH`). Routine implementation against settled contracts needs no authority call; query on demand when editing `.nimi/spec/**` or resolving an authority, ownership, static-dependency, or explicit-link question.
+- Before editing authority, running authority or code queries, or adding `@nimi-authority` markers, read `.nimi/methodology/authority-authoring.yaml` on demand for full commands, budgets, boundaries, and examples.
+- After editing `.nimi/spec/**`, run `pnpm exec nimicoding authority fmt` on each changed file, then `pnpm exec nimicoding authority check .nimi/spec` on the complete canonical root. Refused, missing, or incomplete results supply no usable context; pause only decisions that depend on them.
+<!-- nimicoding:managed:agents:end -->
 
-- This guide applies to Kimai core only
-- Work in `var/plugins/` is out of scope unless explicitly requested
-- Each subdirectory in `var/plugins/` is a separate Kimai plugin and its own Git repository
-- In fresh installations, `var/data/` and `var/plugins/` are empty
+<!-- nimi-app:managed:start -->
+## Nimi App development
 
-## Repository Map
-
-- `.docker/` Docker image build files
-- `.github/` GitHub Actions and repository metadata
-- `assets/` JavaScript and Sass sources
-- `bin/` executable entry points, especially `bin/console`
-- `config/` Symfony configuration and bundle setup
-- `migrations/` Doctrine migrations for installs and upgrades
-- `public/` web root with `index.php`
-- `public/build/` generated frontend assets
-- `public/bundles/` generated public bundle assets
-- `src/` core PHP source code
-- `src/API/` the JSON API
-- `templates/` Twig templates
-- `tests/` PHPUnit tests
-- `translations/` XLIFF files named `<component>.<locale>.xlf`
-- `var/` runtime storage and generated content
-- `vendor/` Composer dependencies
-
-## Never Touch
-
-- Do not read from or write to `var/cache/`, it is Symfony-managed internal state
-- Do not modify `vendor/`
-- Do not modify `var/data/`
-- Do not modify `var/log/`
-- Agents may not modify `public/build/`, re-generated frontend assets may only be committed by @kevinpapst
-- Do not modify `public/bundles/`, frontend assets from plugins
-
-## Agent Workflow
-
-- Read the surrounding code before editing
-- Follow existing local patterns before introducing new abstractions
-- Keep changes small and targeted
-- Keep code, identifiers, comments, branches, commit text, and documentation in English
-- Ask before touching security-sensitive areas such as authentication, authorization, or permissions
-
-## Architecture Rules
-
-- Do not introduce new composer packages without prior discussion
-- Prefer services over static helper classes
-- Keep business logic out of controllers
-- Use Twig templates for HTML output
-- Preserve backward compatibility for upgrades
-
-## Database Rules
-
-- Doctrine entity changes affecting the schema require a migration file
-- Generate migration with `bin/console doctrine:migrations:diff`
-- Prefer `Doctrine\DBAL\Schema` in migrations over inline SQL
-- Activate `<env name="BOOTSTRAP_RESET_DATABASE" value="true"/>` in `phpunit.xml` when running tests that require a database change 
-
-## Frontend and Translation Rules
-
-- Build on existing Bootstrap and Tabler patterns
-- Do not introduce new frontend frameworks without prior discussion
-- Keep English translations updated whenever translations change
-- English is the Weblate default language and Kimai fallback language
-- Use Twig `|trans` for user-facing text instead of hardcoded strings
-- Use FontAwesome 6 names for icons
-
-## Testing Rules
-
-- Every PHP class in `src/`, except interfaces, should have a matching PHPUnit test
-- Map `src/<directory>/<ClassName>.php` to `tests/<directory>/<ClassName>Test.php`
-- Cover all public methods with tests
-- Follow the existing test style in the target area such as controller, event, voter, or service tests
-
-## Validation
-
-- Always run `./php-cs-fixer.sh core`
-- Run `./phpstan.sh core` for changes in `src/`
-- Run `./phpstan.sh test` for changes in `tests/`
-- For focused checks, run `vendor/bin/phpunit tests/<directory>/<TestClassName>.php`
-- Use `composer tests-unit` for broader validation without expensive end-to-end coverage
-- Use `composer tests` when the change justifies running the full suite
-- If tests fail, remove stale cache with `rm -r ./var/cache/test/` to cause a rebuild of the service container
-
-## Git Rules
-
-- Small fixes should target the active `release-x.y.z` branch
-- Larger changes should go to descriptive `snake_case` feature branches
-- Agents may create branches when needed
-- Commits are created by the maintainer
-- Agents must not create commits unless explicitly asked
-
-## Coding Conventions
-
-- Use strict comparisons such as `===` and `!==`
-- Prefer constructor promotion for dependency injection
-- Use PHP attributes for routing, mapping, and configuration where established
-- Use `camelCase` for variables and methods
-- Use 4-space indentation
-- Use single quotes for strings in PHP, JavaScript, and CSS unless the local code style requires otherwise
-- Use modern HTML5, Twig, and ES6+ syntax
-
-## Security Focus
-
-- Prevent XSS
-- Prevent CSRF issues
-- Prevent SQL or command injection patterns
-- Prevent auth bypasses
-- Prevent open redirects
-- Apply Rate-Limiting in authentication flows
+- For Nimi feasibility, integration, upgrades, Home introductions, verification or release, use the [App lifecycle guide](.agents/skills/nimi-app-lifecycle/SKILL.md) and the relevant scenario. Follow this App's own guides for business tasks.
+- Keep the user's scope and decisions. Audits and plans deliver evidence and recommendations. Implement only when authorized. Recheck earlier assumptions if inputs change.
+- `nimi.app.yaml` v2 declares intent. `package.json` supplies the version. Preserve the App's Host, product logic, accounts, registry ranges and licenses. Use the public SDK and App Shell for Nimi access.
+- **Keep integration non-intrusive and ownership clear**: Nimi Center (`<nimi-shell>`) owns sign-in, PC connection status, transient reconnect notices and model selection. Mount `<nimi-shell>` as an empty sibling (never wrap the App root) and gate Nimi actions on demand with `requireNimiRuntime()`. Do not add persistent Nimi status bars, connection badges or optional-slot nags to App headers, sidebars or onboarding. Unauthenticated usage, draft lifecycle and local/managed storage strategy belong strictly to the App, not Nimi.
+- Keep the English Home introduction in `NIMI_APP.md` and translations in `NIMI_APP.<lang>.md` for other languages. Keep App-specific instructions outside this managed block and the lifecycle skill directory.
+- Verify the actual user outcome. Report command checks separately and mark relevant unrun paths `NOT-VERIFIED` with their impact.
+<!-- nimi-app:managed:end -->

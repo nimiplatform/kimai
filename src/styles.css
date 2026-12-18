@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --kimai-canvas: #f4f6fa;
+  --kimai-surface: #ffffff;
+  --kimai-surface-subtle: #f8fafc;
+  --kimai-border: #dce1e7;
+  --kimai-text: #182433;
+  --kimai-muted: #5b697c;
+  --kimai-brand: #206bc4;
+  --kimai-brand-hover: #1a58a3;
+  --kimai-green: #2fb344;
+  --kimai-green-hover: #259638;
+  --kimai-amber: #f59f00;
+  --kimai-red: #d63939;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kimai-canvas: #0d1420;
+    --kimai-surface: #151f2e;
+    --kimai-surface-subtle: #1b2738;
+    --kimai-border: #28364a;
+    --kimai-text: #eef2f7;
+    --kimai-muted: #93a3b8;
+    --kimai-brand: #4287dc;
+    --kimai-brand-hover: #5697e8;
+    --kimai-green: #3cc754;
+    --kimai-green-hover: #32ad47;
+    --kimai-amber: #fab005;
+    --kimai-red: #ef5350;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --kimai-canvas: #0d1420;
+  --kimai-surface: #151f2e;
+  --kimai-surface-subtle: #1b2738;
+  --kimai-border: #28364a;
+  --kimai-text: #eef2f7;
+  --kimai-muted: #93a3b8;
+  --kimai-brand: #4287dc;
+  --kimai-brand-hover: #5697e8;
+  --kimai-green: #3cc754;
+  --kimai-green-hover: #32ad47;
+  --kimai-amber: #fab005;
+  --kimai-red: #ef5350;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--kimai-canvas);
+  color: var(--kimai-text);
+  font-family:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes kimai-ticktac-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.kimai-ticktac-dot {
+  animation: kimai-ticktac-pulse 1.5s ease-in-out infinite;
+}
