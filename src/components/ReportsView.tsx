@@ -10,13 +10,19 @@ import {
   getTodayIso,
   triggerFileDownload,
 } from '../kimai/calculations';
-import type { BudgetHealth, CurrencyCode, KimaiState } from '../kimai/types';
+import type {
+  BudgetHealth,
+  CurrencyCode,
+  KimaiState,
+  VerifiedKimaiServerContext,
+} from '../kimai/types';
 import { recordIncomeInEzBookkeeping } from '../nimi/ezbookkeeping-consumer';
 
 type ReportPeriod = 'this-week' | 'last-30' | 'all' | 'unbilled';
 
 export interface ReportsViewProps {
   readonly state: KimaiState;
+  readonly verifiedServer: VerifiedKimaiServerContext | null;
 }
 
 function budgetBarColor(health: BudgetHealth): string {
@@ -31,7 +37,7 @@ function budgetBadgeColor(health: BudgetHealth): string {
   return 'bg-[var(--kimai-green)]/15 text-[var(--kimai-green)]';
 }
 
-export function ReportsView({ state }: ReportsViewProps) {
+export function ReportsView({ state, verifiedServer }: ReportsViewProps) {
   const [period, setPeriod] = useState<ReportPeriod>('all');
   const [sendingCustomerId, setSendingCustomerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -87,11 +93,20 @@ export function ReportsView({ state }: ReportsViewProps) {
   ) => {
     setSendingCustomerId(customerId);
     setFeedback(null);
+    const customerEntries = scopedEntries.filter(
+      (entry) => entry.customerId === customerId && entry.billable,
+    );
+    const unbilledCustomerEntries = customerEntries.filter((entry) => !entry.exported);
+    const supportingEntries =
+      unbilledCustomerEntries.length > 0 ? unbilledCustomerEntries : customerEntries;
+
     const outcome = await recordIncomeInEzBookkeeping({
       amount,
       currency,
       comment: `Kimai Freelance Income: ${customerName} (${billableHours.toFixed(2)}h billable)`,
       date: todayIso,
+      verifiedServer,
+      sourceEntries: supportingEntries,
     });
     setSendingCustomerId(null);
 
@@ -104,7 +119,7 @@ export function ReportsView({ state }: ReportsViewProps) {
       return;
     }
     setFeedback({
-      tone: outcome.status === 'failed' ? 'error' : 'info',
+      tone: outcome.status === 'failed' || outcome.status === 'blocked-unverified' ? 'error' : 'info',
       text: outcome.message,
     });
   };

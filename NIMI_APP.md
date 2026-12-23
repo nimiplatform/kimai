@@ -1,33 +1,39 @@
-# Kimai
+# Kimai — Time Tracking Companion
 
-Track billable hours, project budgets, weekly timesheets, and freelance revenue in one fast, private, local-first studio.
+Kimai Companion is a native Nimi Desktop client connecting directly to your real self-hosted **Kimai 2** server via the official REST API (`/api/timesheets`, `/api/projects`, `/api/customers`, `/api/activities`). Start and stop live timers on your server, review and edit real timesheets, inspect weekly hours and project budget burn, run an on-demand **AI Timesheet & Billing Assistant**, and export strictly verified server-backed income to **ezBookkeeping**.
 
-## What you can do today
+## First Steps
 
-- **Run a live stopwatch from anywhere**: Pick a Customer, Project, Activity, Billable flag, and work description in the persistent top stopwatch bar to track live `HH:MM:SS` sessions that survive page reloads, then stop and log with one click—or discard anytime.
-- **Manage and filter your Timesheets**: Review every logged session with automatic rate precedence (Entry -> Activity -> Project -> Customer), billable amount math, quick restart, edit, duplicate, delete, billed/unbilled status toggling, and filters by date range, customer, project, billable flag, exported status, or search text.
-- **Inspect Weekly Calendar & Revenue Reports**: View your Monday–Sunday hours matrix grouped by project against your weekly target, check billable vs. non-billable utilization %, monitor customer and project revenue summaries, and export filtered logs to CSV or JSON.
-- **Track Customers, Projects, Budgets & Activities**: Add and edit freelance clients, hourly rates, currencies, color badges, global or project-specific activities, and dual **Hours Budget** and **Money Budget** progress bars with automatic 80% warning and over-budget indicators.
-- **Use the AI Timesheet & Client Report Assistant on demand**:
-  - **Parse Natural-Language Work Logs**: Paste notes such as *"Spent 2.5h today refactoring Acme API auth and 45m on client sync"* to generate structured, editable timesheet entries mapped to your customers, projects, and activities, ready to save with one click.
-  - **Draft Client Weekly Reports & Invoice Narratives**: Turn raw time logs into polished weekly client status updates or invoice line-item copy grounded directly in your recorded hours.
-- **Connect with your other Nimi finance apps**:
-  - **Share unbilled hours with InvoiceShelf**: When connected in Nimi, Kimai passively provides `Kimai · Billable Timesheets` (`timesheets.list_unbilled`) so invoicing apps can read unbilled billable entries grouped by customer and project.
-  - **Record Income in ezBookkeeping**: Click **Record Income in ezBookkeeping** to log reviewed freelance revenue directly as an income entry in a running ezBookkeeping ledger.
+1. **Generate a Kimai API Token** — In your Kimai 2 web console, open your user profile → **API access** and create a Bearer API token (or prepare your legacy `X-AUTH-USER` and `X-AUTH-TOKEN` credentials).
+2. **Connect your Kimai server** — Launch Kimai Companion, enter your Kimai 2 server URL and API token, click **Test Connection** to verify `/api/version` and `/api/users/me`, then click **Connect Kimai Server**.
+3. **Track real time** — Start/stop live timers directly against `/api/timesheets` and `/api/timesheets/{id}/stop`, or log and edit completed timesheets, weekly calendar views, and project summaries.
 
-## Setup and sign-in
+## Zero Demo Data & Verified Ledger Export Guard
 
-- No sign-in or Nimi PC connection is required to run the live stopwatch, log and filter timesheets, view weekly calendars and reports, manage customers/projects/activities, or export CSV/JSON files.
-- Connecting to Nimi PC is requested only on demand when you run the **AI Timesheet & Client Report Assistant** (`billing_assistant` text slot) or click **Record Income in ezBookkeeping**. Model configuration lives in Nimi Center, and cross-app integration permissions are managed under Nimi Home Integrations.
+- **Honest disconnected startup** — Kimai Companion contains zero seeded demo clients or fictional timesheets. Until you connect a real Kimai 2 server, only the server connection screen is shown.
+- **Strict `ezBookkeeping` isolation** — Recording income into `ezBookkeeping` (`ledger.record_transaction`) is guarded by a fail-closed provenance check (`validateVerifiedKimaiLedgerSource`): every included timesheet MUST originate from the currently connected live Kimai 2 server with a verified positive integer `serverId` and matching `sourceOrigin`. Unverified, local-only, or disconnected entries are always blocked before invoking Nimi Runtime.
+- **Cross-app `timesheets.list_unbilled` provider** — Runs inside the Electron main process, queries live `/api/timesheets?exported=0&billable=1` from your connected Kimai 2 server, and fails closed (`KIMAI_NOT_CONNECTED`) when disconnected.
 
-## Data and storage
+## Optional AI Timesheet & Billing Assistant (Nimi Runtime)
 
-- Customers, projects, budgets, activities, timesheet entries, active timer state, and preferences are stored locally in your browser's `localStorage` so your timesheet studio works offline and stays on your device.
-- No self-hosted PHP server, external database, telemetry, or third-party account is required.
-- When you run the AI assistant or record income in ezBookkeeping, only the submitted work notes, selected timesheet summary, or reviewed income record is sent through your chosen Nimi Runtime model or local integration partner.
+Click **AI Assistant** whenever you want on-demand help from your Nimi Runtime `billing_assistant` (`text.generate`) slot:
 
-## Limits and help
+- **Parse Work Log** — Turn natural-language work notes into structured timesheet drafts mapped to your real Kimai customers, projects, and activities before logging them to your server.
+- **Client Report & Invoice Copy** — Draft weekly status updates or invoice line-item narratives grounded strictly in your real connected Kimai server entries.
 
-- Always review AI-parsed durations, project assignments, and client report narratives before logging hours or billing a customer.
-- Recording freelance income in ezBookkeeping requires ezBookkeeping to be open in Nimi with integration permission granted, and reading unbilled hours from another app requires granting permission for `Kimai · Billable Timesheets`.
-- Adapted from the AGPL-3.0-licensed [Kimai](https://github.com/kimai/kimai) project by Kevin Papst and contributors. Report Nimi adaptation issues at [nimiplatform/kimai](https://github.com/nimiplatform/kimai/issues).
+## Data & Privacy
+
+- Your Kimai API token is encrypted using Electron `safeStorage` inside `kimai-companion/connection.json` (`0600` permissions) and never leaves the Electron main process. If OS encryption is unavailable, the token remains strictly in memory for the current session.
+- All Kimai REST calls flow through the origin-allowlisted main-process proxy (`kimai-companion/proxy-allowlist.json`), which blocks administrative user/team/plugin mutations and requires explicit confirmation for destructive timesheet deletion.
+- Revoking or switching your Nimi session immediately aborts in-flight AI streams and clears AI outputs while keeping your Kimai server connection intact.
+
+## Limitations
+
+- Requires a reachable Kimai 2 instance with REST API access enabled.
+- User administration, team permissions, customer/project/activity deletion, and PDF invoice generation remain in the Kimai 2 web interface.
+
+## Help & Upstream Project
+
+- Kimai Companion issues: https://github.com/nimiplatform/kimai/issues
+- Upstream Kimai 2 project (AGPL-3.0-or-later): https://github.com/kimai/kimai
+- Kimai REST API documentation: https://www.kimai.org/documentation/rest-api.html

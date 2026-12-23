@@ -1,162 +1,144 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
-import { KIMAI_STORAGE_KEY } from '../../kimai/storage';
 import {
-  EZBOOKKEEPING_LEDGER_INTEGRATION_ID,
-  EZBOOKKEEPING_RECORD_OPERATION,
-} from '../ezbookkeeping-consumer';
-import {
-  getActiveNimiOperationCount,
-  registerActiveNimiOperation,
-  setRequireRuntimeOverride,
+  advanceAccountEpoch,
+  createPassiveNimiLifecycleController,
+  getAccountEpoch,
 } from '../runtime';
 
-describe('Kimai Nimi App UI, Stopwatch, AI Drawer, and Transient Disconnect Safety', () => {
-  let shellEl: HTMLElement;
-
-  beforeEach(() => {
-    window.localStorage.clear();
-    setRequireRuntimeOverride(null);
-    shellEl = document.createElement('nimi-shell');
-    shellEl.setAttribute('app-id', 'io.github.nimiplatform.kimai');
-    document.body.appendChild(shellEl);
-  });
-
+describe('Kimai Companion UI & App Shell 0.28.0 Lifecycle', () => {
   afterEach(() => {
-    setRequireRuntimeOverride(null);
-    shellEl.remove();
+    delete window.kimaiNimiHost;
   });
 
-  it('opens immediately in guest-preview with zero <nimi-model-pill> outside the AI drawer', () => {
+  it('starts honestly disconnected with ZERO fake demo customers or timesheets', async () => {
+    window.kimaiNimiHost = {
+      getConnection: vi.fn().mockResolvedValue(null),
+      getReconnectHint: vi.fn().mockResolvedValue(null),
+      testConnection: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      openExternal: vi.fn(),
+    };
+
     render(<App />);
-
-    expect(screen.getByTestId('kimai-stopwatch-bar')).toBeInTheDocument();
-    expect(screen.getByTestId('kimai-timesheet-table')).toBeInTheDocument();
-    expect(document.querySelectorAll('nimi-model-pill')).toHaveLength(0);
-
-    // Open on-demand AI drawer -> mounts the single <nimi-model-pill slot-id="billing_assistant" />
-    fireEvent.click(screen.getByTestId('kimai-open-ai-btn'));
-    expect(screen.getByTestId('kimai-ai-drawer')).toBeInTheDocument();
-    const pills = document.querySelectorAll('nimi-model-pill');
-    expect(pills).toHaveLength(1);
-    expect(pills[0].getAttribute('slot-id')).toBe('billing_assistant');
-
-    // Close drawer -> pill unmounts
-    fireEvent.click(screen.getByTestId('kimai-ai-close-btn'));
-    expect(document.querySelectorAll('nimi-model-pill')).toHaveLength(0);
+    expect(await screen.findByText('Kimai Companion')).toBeInTheDocument();
+    expect(screen.getByTestId('kimai-connect-url')).toBeInTheDocument();
+    expect(screen.queryByText(/Acme Cloud Systems/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nordic FinTech Lab/i)).not.toBeInTheDocument();
   });
 
-  it('runs the live stopwatch Start -> Stop & Log and persists new entries to localStorage', () => {
-    render(<App />);
-    const initialRows = screen.getAllByTestId(/^kimai-timesheet-row-/).length;
-
-    fireEvent.change(screen.getByTestId('kimai-timer-description'), {
-      target: { value: 'Live stopwatch billing verification' },
-    });
-    fireEvent.click(screen.getByTestId('kimai-timer-start-btn'));
-    expect(screen.getByTestId('kimai-timer-stop-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('kimai-timer-discard-btn')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('kimai-timer-stop-btn'));
-    expect(screen.getByTestId('kimai-timer-start-btn')).toBeInTheDocument();
-    expect(screen.getAllByTestId(/^kimai-timesheet-row-/).length).toBe(initialRows + 1);
-    expect(screen.getByText('Live stopwatch billing verification')).toBeInTheDocument();
-
-    const stored = window.localStorage.getItem(KIMAI_STORAGE_KEY);
-    expect(stored).toContain('Live stopwatch billing verification');
-  });
-
-  it('NEVER clears local timesheets on transient nimi:scope-change({ scope: null, retained: true })', () => {
-    render(<App />);
-    const beforeCount = screen.getAllByTestId(/^kimai-timesheet-row-/).length;
-    const cancelSpy = vi.fn();
-    registerActiveNimiOperation(cancelSpy);
-    expect(getActiveNimiOperationCount()).toBe(1);
-
-    shellEl.dispatchEvent(
-      new CustomEvent('nimi:scope-change', {
-        detail: { scope: null, retained: true, reason: 'transient-disconnect' },
-      }),
-    );
-
-    // Active AI operation cancelled cleanly, but local timesheets remain completely intact
-    expect(cancelSpy).toHaveBeenCalledTimes(1);
-    expect(getActiveNimiOperationCount()).toBe(0);
-    expect(screen.getAllByTestId(/^kimai-timesheet-row-/).length).toBe(beforeCount);
-    expect(window.localStorage.getItem(KIMAI_STORAGE_KEY)).toBeTruthy();
-  });
-
-  it('triggers Record Income in ezBookkeeping via subtle button and shows confirmation', async () => {
-    const invoke = vi.fn().mockResolvedValue({
-      callId: 'c-1',
-      status: 'completed',
-      resultJson: JSON.stringify({
-        ok: true,
-        recordedAt: '2026-12-18T14:00:00.000Z',
-        type: 'income',
-        amount: 2643.75,
-        currency: 'USD',
-        accountId: 'acc-1',
-        accountName: 'Studio Checking',
-        categoryName: 'Freelance Income',
-        comment: 'Kimai Freelance Income',
-      }),
-      errorCode: '',
-    });
-
-    const requireMock = vi.fn().mockResolvedValue({
-      ok: true,
-      scope: {
-        signal: new AbortController().signal,
-        client: {
-          integration: {
-            listCatalog: vi.fn().mockResolvedValue([
-              {
-                targetRef: 'ezb-target',
-                integrationId: EZBOOKKEEPING_LEDGER_INTEGRATION_ID,
-                available: true,
-                permittedOperations: [EZBOOKKEEPING_RECORD_OPERATION],
-                operations: [{ name: EZBOOKKEEPING_RECORD_OPERATION }],
-              },
-            ]),
-            invoke,
-            getCall: vi.fn(),
+  it('loads real server data when connected and renders live timesheets', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/customers')) {
+        return Response.json([
+          { id: 11, name: 'Connected Corp', currency: 'USD', hourlyRate: 150, visible: true },
+        ]);
+      }
+      if (url.includes('/api/projects')) {
+        return Response.json([
+          { id: 21, customer: 11, name: 'Core API', hourlyRate: 150, visible: true },
+        ]);
+      }
+      if (url.includes('/api/activities')) {
+        return Response.json([
+          { id: 31, project: null, name: 'Development', billable: true, visible: true },
+        ]);
+      }
+      if (url.includes('/api/timesheets/active')) {
+        return Response.json([]);
+      }
+      if (url.includes('/api/timesheets')) {
+        return Response.json([
+          {
+            id: 900,
+            project: { id: 21, name: 'Core API', customer: { id: 11, name: 'Connected Corp', currency: 'USD' } },
+            activity: { id: 31, name: 'Development' },
+            begin: '2026-12-23T09:00:00Z',
+            end: '2026-12-23T11:00:00Z',
+            duration: 7200,
+            description: 'Live server timesheet row',
+            rate: 300,
+            hourlyRate: 150,
+            billable: true,
+            exported: false,
+            tags: [],
           },
-        },
+        ]);
+      }
+      return Response.json([]);
+    });
+
+    window.kimaiNimiHost = {
+      getConnection: vi.fn().mockResolvedValue({
+        serverUrl: 'http://127.0.0.1:8001',
+        serverOrigin: 'http://127.0.0.1:8001',
+        serverLabel: '127.0.0.1:8001',
+        serverVersion: '2.25.0',
+        username: 'dev',
+        userDisplayName: 'Dev User',
+        userId: 7,
+        authMode: 'bearer',
+        connectedAt: '2026-12-23T00:00:00Z',
+        sessionOnly: false,
+        proxyBaseUrl: 'https://kimai.invalid/_kimai_proxy/http/127.0.0.1:8001',
+      }),
+      getReconnectHint: vi.fn().mockResolvedValue(null),
+      testConnection: vi.fn(),
+      connect: vi.fn(),
+      disconnect: vi.fn().mockResolvedValue({ ok: true }),
+      openExternal: vi.fn(),
+    };
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('Live server timesheet row')).toBeInTheDocument();
+    });
+
+    fetchSpy.mockRestore();
+  });
+
+  it('implements Shell 0.28.0 hard-cut lifecycle: view===null is NOT revocation; revocation/switch advances epoch', () => {
+    const events: string[] = [];
+    const target = new EventTarget();
+    const fakeShell = Object.assign(target, {
+      snapshot: {
+        revoked: false,
+        identity: { status: 'signed-in', viewKey: 'view-1' },
+        view: { viewKey: 'view-1', scope: { signal: new AbortController().signal } },
       },
     });
-    setRequireRuntimeOverride(requireMock);
-
-    render(<App />);
-    fireEvent.click(screen.getByTestId('kimai-send-ezbookkeeping-btn'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('kimai-ezbookkeeping-feedback')).toHaveTextContent(
-        'Studio Checking',
-      );
+    const epoch0 = getAccountEpoch();
+    const ctrl = createPassiveNimiLifecycleController({
+      shell: fakeShell as never,
+      onTransientDisconnect: () => events.push('transient'),
+      onAccountSessionCleared: (r) => events.push(`cleared:${r}`),
     });
 
-    const guardArg = requireMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(guardArg.feature).toBe('Record in ezBookkeeping');
-    expect('action' in guardArg).toBe(false);
-  });
+    (fakeShell as { snapshot: unknown }).snapshot = {
+      revoked: false,
+      identity: { status: 'signed-in', viewKey: 'view-1' },
+      view: null,
+    };
+    target.dispatchEvent(new Event('nimi:state-change'));
+    expect(ctrl.isRevocationLatched()).toBe(false);
+    expect(events).toEqual(['transient']);
+    expect(getAccountEpoch()).toBe(epoch0);
 
-  it('navigates across Weekly Calendar, Reports, Customers & Projects budgets, and Activities', () => {
-    render(<App />);
+    (fakeShell as { snapshot: unknown }).snapshot = {
+      revoked: true,
+      identity: { status: 'signed-out' },
+      view: null,
+      issue: { reasonCode: 'REVOKED' },
+    };
+    target.dispatchEvent(new Event('nimi:state-change'));
+    expect(ctrl.isRevocationLatched()).toBe(true);
+    expect(events).toContain('cleared:revoked');
+    expect(getAccountEpoch()).toBe(epoch0 + 1);
 
-    fireEvent.click(screen.getByTestId('kimai-nav-calendar'));
-    expect(screen.getByTestId('kimai-weekly-grid')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('kimai-nav-reports'));
-    expect(screen.getByTestId('kimai-reports-view')).toBeInTheDocument();
-    expect(screen.getByTestId('kimai-report-utilization')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('kimai-nav-projects'));
-    expect(screen.getByTestId('kimai-projects-view')).toBeInTheDocument();
-    expect(screen.getByTestId('kimai-project-budget-proj-acme-auth')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('kimai-nav-activities'));
-    expect(screen.getByTestId('kimai-activities-view')).toBeInTheDocument();
+    ctrl.dispose();
+    advanceAccountEpoch();
   });
 });

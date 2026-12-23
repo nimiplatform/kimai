@@ -2,20 +2,17 @@ schema_version: 2
 manifest_role: submitted-input
 profile: standalone
 app_id: io.github.nimiplatform.kimai
-public_slug: kimai
 carriers:
-  - managed-web
-  - web
-routing_mode: spa
+  - native
 surface_tone: auto
 access_mode: guest-preview
 locales:
   en:
     display_name: Kimai
-    summary: Local-first freelance billable time tracker and timesheet studio with a live stopwatch, weekly hours grid, customer/project budgets, CSV/JSON export, on-demand AI Timesheet & Client Report Assistant, and cross-app InvoiceShelf & ezBookkeeping integration.
+    summary: Native Kimai 2 REST API Companion for Desktop connecting to your real Kimai server (/api/timesheets, /api/projects, /api/customers, /api/activities) with safeStorage token auth, verified-server-only ledger export guards, and AI Billing Assistant.
   zh:
-    display_name: Kimai 自由职业计费工时簿
-    summary: 本地优先的自由职业计费工时与项目预算工作室，支持实时秒表计时、周工时日历、客户与项目预算追踪、CSV/JSON 导出、按需 Nimi AI 工时报告助手，以及跨应用开票与记账联动。
+    display_name: Kimai 工时伴侣
+    summary: 原生桌面版 Kimai 2 REST API 工时与项目伴侣，使用 Electron safeStorage 加密保存 API Token 直连真实 Kimai 服务器，支持启动/停止实时计时与工时记录、严格真实服务器来源校验的 ezBookkeeping 记账隔离及按需 AI 计费助手。
 app_access:
   - runtime.consume
   - integration.provide
@@ -24,31 +21,34 @@ ai_slots:
   - slot_id: billing_assistant
     capability_contract: text.generate
     label: AI Timesheet & Client Report Assistant
-    description: Turns raw timesheet logs into client weekly summaries and invoice narratives, and parses natural-language work notes into structured timesheet entries.
+    description: Summarizes real connected Kimai 2 timesheets into client reports and invoice narratives, and parses work notes into structured timesheet drafts for review.
     required: true
-remote_access:
-  mode: direct
 storage_policy:
-  kind: nimi-mediated-default
-build:
-  output_dir: dist/renderer
-  build_command: pnpm run build
-  test_command: pnpm run test:app
-  targets:
-    desktop-universal:
-      payload_path: dist/renderer
-      runtime_entry: payload/index.html
-      build_command: pnpm run build
-    web:
-      payload_path: dist-web
-      runtime_entry: payload/index.html
-      build_command: pnpm run build:web
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: Electron userData within the Nimi host profile (kimai-companion/connection.json)
+      purpose: Stores your configured Kimai 2 server URL, authenticated user metadata, auth mode, and Electron safeStorage-encrypted API token (never written in plaintext; falls back to session-only memory when OS encryption is unavailable) used solely by the scoped main-process proxy
+      expected_size_band: Under 64 KiB
+    - path_pattern: Electron userData within the Nimi host profile (kimai-companion/proxy-allowlist.json)
+      purpose: Machine-local allowlist restricting the main-process Kimai proxy strictly to your configured HTTP/HTTPS Kimai 2 server origin
+      expected_size_band: Under 64 KiB
 local_development:
   electron:
     renderer_origin: http://127.0.0.1:4456
-  web:
-    command: pnpm run dev:web
-    local_port: 4456
+    host_source_directory: src-electron
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/kimai-nimi-shell-win32-x64
+      runtime_entry: payload/kimai-nimi-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/kimai-nimi-shell-darwin-arm64
+      runtime_entry: payload/kimai-nimi-shell.app/Contents/MacOS/kimai-nimi-shell
+      build_command: pnpm run build:electron:production
 safety_profile:
   intended_audience: general
   content_descriptors: []
@@ -65,9 +65,9 @@ safety_profile:
         export_visible_marking: not-applicable
         machine_readable_marking: absent
   data_practices:
-    publisher_direct_external_network: false
+    publisher_direct_external_network: true
     telemetry: []
-    third_party_account: none
+    third_party_account: required
     user_content_sharing: none
     commercial_features: []
     sensitive_data_categories:

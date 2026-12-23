@@ -26,6 +26,7 @@ export type AiDrawerTab = 'parse' | 'report';
 
 export interface AiAssistantDrawerProps {
   readonly open: boolean;
+  readonly sessionResetNonce?: number;
   readonly initialTab?: AiDrawerTab;
   readonly state: KimaiState;
   readonly onClose: () => void;
@@ -33,10 +34,11 @@ export interface AiAssistantDrawerProps {
 }
 
 const SAMPLE_WORK_LOG =
-  'Spent 2.5h today refactoring Acme API auth and 45m on client sync';
+  'Spent 2.5h today refactoring API auth and 45m on client sync';
 
 export function AiAssistantDrawer({
   open,
+  sessionResetNonce = 0,
   initialTab = 'parse',
   state,
   onClose,
@@ -61,6 +63,18 @@ export function AiAssistantDrawer({
   const abortRef = useRef<AbortController | null>(null);
 
   const anyBusy = parseBusy || reportBusy;
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setParseBusy(false);
+    setReportBusy(false);
+    setParseRaw('');
+    setDrafts([]);
+    setReportOutput('');
+    setLoggedNotice('');
+    setErrorMessage('');
+  }, [sessionResetNonce]);
 
   useEffect(() => {
     if (open) {

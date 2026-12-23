@@ -13,9 +13,10 @@ import {
 } from '../kimai/calculations';
 import type { KimaiState, TimesheetEntry } from '../kimai/types';
 import {
-  guardNimiRuntime,
+  getAccountEpoch,
   isNimiConnectionRequiredResult,
   registerActiveNimiOperation,
+  requireNimiRuntime,
   type RequireRuntimeFn,
 } from './runtime';
 
@@ -39,7 +40,11 @@ export interface ParsedTimesheetDraft {
 export type ClientReportMode = 'weekly-status' | 'invoice-narratives';
 
 export type StreamWorkLogParseOutcome =
-  | { readonly status: 'completed'; readonly drafts: readonly ParsedTimesheetDraft[]; readonly rawText: string }
+  | {
+      readonly status: 'completed';
+      readonly drafts: readonly ParsedTimesheetDraft[];
+      readonly rawText: string;
+    }
   | { readonly status: 'connection-required' }
   | { readonly status: 'cancelled' }
   | { readonly status: 'failed'; readonly message: string };
@@ -100,7 +105,6 @@ function resolveBestContext(
     .join(' ')
     .trim();
 
-  // Direct ID match first
   let project = state.projects.find((p) => p.id === hints.projectHint);
   let customer = state.customers.find((c) => c.id === hints.customerHint);
 
@@ -109,8 +113,8 @@ function resolveBestContext(
     for (const candidate of state.projects) {
       const cust = state.customers.find((c) => c.id === candidate.customerId);
       const score =
-        tokenOverlapScore(hints.projectHint ?? '', candidate.name) * 2 +
-        tokenOverlapScore(combined, `${cust?.name ?? ''} ${candidate.name}`);
+        tokenOverlapScore(hints.projectHint ?? '', candidate.name) * 2
+        + tokenOverlapScore(combined, `${cust?.name ?? ''} ${candidate.name}`);
       if (score > bestScore) {
         bestScore = score;
         project = candidate;
@@ -134,14 +138,13 @@ function resolveBestContext(
 
   const fallbackCustomer = customer ?? state.customers[0];
   const fallbackProject =
-    project ??
-    state.projects.find((p) => p.customerId === fallbackCustomer?.id) ??
-    state.projects[0];
+    project
+    ?? state.projects.find((p) => p.customerId === fallbackCustomer?.id)
+    ?? state.projects[0];
 
   const finalCustomerId = fallbackProject?.customerId ?? fallbackCustomer?.id ?? '';
   const finalProjectId = fallbackProject?.id ?? '';
 
-  // Activity match
   let activity = state.activities.find((a) => a.id === hints.activityHint);
   if (!activity) {
     const activityQuery = `${hints.activityHint ?? ''} ${hints.description ?? ''}`.trim();
@@ -159,11 +162,8 @@ function resolveBestContext(
       if (/ui|css|design|frontend|component|layout/.test(descLower) && /frontend|ui/i.test(candidate.name)) {
         score += 40;
       }
-      if (/api|auth|backend|refactor|database|migration|server/.test(descLower) && /architecture|engineering/i.test(candidate.name)) {
+      if (/api|auth|backend|refactor|database|migration|server/.test(descLower) && /architecture|engineering|dev/i.test(candidate.name)) {
         score += 35;
-      }
-      if (/admin|invoice|bookkeep|internal/.test(descLower) && /admin|ops/i.test(candidate.name)) {
-        score += 45;
       }
       if (score > bestScore) {
         bestScore = score;
@@ -173,9 +173,9 @@ function resolveBestContext(
   }
 
   const finalActivity =
-    activity ??
-    state.activities.find((a) => a.projectId === null || a.projectId === finalProjectId) ??
-    state.activities[0];
+    activity
+    ?? state.activities.find((a) => a.projectId === null || a.projectId === finalProjectId)
+    ?? state.activities[0];
 
   return {
     customerId: finalCustomerId,
@@ -188,14 +188,11 @@ function resolveBestContext(
 function extractJsonPayload(rawText: string): unknown {
   const trimmed = rawText.trim();
   if (!trimmed) return null;
-
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-
+  const candidate = fenced ? fenced[1]!.trim() : trimmed;
   try {
     return JSON.parse(candidate) as unknown;
   } catch {
-    // Try extracting the outermost array or object slice
     const arrStart = candidate.indexOf('[');
     const arrEnd = candidate.lastIndexOf(']');
     if (arrStart !== -1 && arrEnd > arrStart) {
@@ -226,11 +223,6 @@ function normalizeIsoDate(raw: unknown, fallbackDate: string): string {
   return fallbackDate;
 }
 
-/**
- * Deterministic parser for natural-language freelance work notes such as:
- * "Spent 2.5h today refactoring Acme API auth and 45m on client sync"
- * Used both for direct structured testing and as a resilient fallback if model output is prose.
- */
 export function parseNaturalLanguageWorkLog(
   workNotes: string,
   state: KimaiState,
@@ -241,8 +233,6 @@ export function parseNaturalLanguageWorkLog(
 
   const isYesterday = /\byesterday\b/i.test(cleaned);
   const defaultDate = isYesterday ? addDaysIso(todayIso, -1) : todayIso;
-
-  // Split by newlines, semicolons, or " and " before a new duration token
   const clauses = cleaned
     .split(/\r?\n|;|(?:\s+and\s+(?=(?:spent\s+)?\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b))/i)
     .map((s) => s.replace(/^[-*•]\s*/, '').trim())
@@ -254,7 +244,6 @@ export function parseNaturalLanguageWorkLog(
   let lastProjectId: string | undefined;
 
   for (const clause of clauses) {
-    // Match combined e.g. "1h 30m", or decimal hours "2.5h", or minutes "45m"
     const combinedMatch = /\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\s*(?:(\d+)\s*(?:minutes?|mins?|m))?\b/i.exec(
       clause,
     );
@@ -262,16 +251,13 @@ export function parseNaturalLanguageWorkLog(
 
     let durationMinutes = 0;
     if (combinedMatch) {
-      const hours = Number.parseFloat(combinedMatch[1]);
+      const hours = Number.parseFloat(combinedMatch[1]!);
       const extraMins = combinedMatch[2] ? Number.parseInt(combinedMatch[2], 10) : 0;
       durationMinutes = Math.round(hours * 60 + extraMins);
     } else if (minutesOnlyMatch) {
-      durationMinutes = Math.round(Number.parseFloat(minutesOnlyMatch[1]));
+      durationMinutes = Math.round(Number.parseFloat(minutesOnlyMatch[1]!));
     }
-
-    if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
-      continue;
-    }
+    if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) continue;
 
     const clauseDate = /\byesterday\b/i.test(clause)
       ? addDaysIso(todayIso, -1)
@@ -294,17 +280,13 @@ export function parseNaturalLanguageWorkLog(
 
     const resolved = resolveBestContext(state, {
       description: finalDesc,
-      customerHint: lastCustomerId && tokenOverlapScore(finalDesc, state.projects.map((p) => p.name).join(' ')) === 0
-        ? lastCustomerId
-        : undefined,
-      projectHint: lastProjectId && tokenOverlapScore(finalDesc, state.projects.map((p) => p.name).join(' ')) === 0
-        ? lastProjectId
-        : undefined,
+      customerHint: lastCustomerId,
+      projectHint: lastProjectId,
     });
 
-    const explicitMatchFound = state.projects.some(
-      (p) => tokenOverlapScore(finalDesc, p.name) > 0,
-    ) || state.customers.some((c) => tokenOverlapScore(finalDesc, c.name) > 0);
+    const explicitMatchFound =
+      state.projects.some((p) => tokenOverlapScore(finalDesc, p.name) > 0)
+      || state.customers.some((c) => tokenOverlapScore(finalDesc, c.name) > 0);
 
     const customerId = explicitMatchFound ? resolved.customerId : (lastCustomerId ?? resolved.customerId);
     const projectId = explicitMatchFound ? resolved.projectId : (lastProjectId ?? resolved.projectId);
@@ -331,14 +313,9 @@ export function parseNaturalLanguageWorkLog(
     });
     cursorStart = endTime;
   }
-
   return drafts;
 }
 
-/**
- * Parses model output (JSON array or `{ entries: [...] }`) into validated `ParsedTimesheetDraft[]`.
- * Falls back to `parseNaturalLanguageWorkLog` if JSON extraction yields no entries.
- */
 export function parseAiWorkLogResponse(
   rawText: string,
   state: KimaiState,
@@ -358,7 +335,6 @@ export function parseAiWorkLogResponse(
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
-
     let durationMinutes = 0;
     if (typeof obj.durationMinutes === 'number' && Number.isFinite(obj.durationMinutes)) {
       durationMinutes = Math.round(obj.durationMinutes);
@@ -369,7 +345,6 @@ export function parseAiWorkLogResponse(
     } else if (typeof obj.durationSeconds === 'number' && Number.isFinite(obj.durationSeconds)) {
       durationMinutes = Math.round(obj.durationSeconds / 60);
     }
-
     if (durationMinutes <= 0 || durationMinutes > 24 * 60) continue;
 
     const description =
@@ -436,10 +411,7 @@ export function parseAiWorkLogResponse(
     });
   }
 
-  if (drafts.length > 0) {
-    return drafts;
-  }
-
+  if (drafts.length > 0) return drafts;
   return parseNaturalLanguageWorkLog(originalNotes || rawText, state, todayIso);
 }
 
@@ -451,11 +423,7 @@ export function buildWorkLogParseMessages(
   const catalog = {
     today: todayIso,
     customers: state.customers.map((c) => ({ id: c.id, name: c.name })),
-    projects: state.projects.map((p) => ({
-      id: p.id,
-      customerId: p.customerId,
-      name: p.name,
-    })),
+    projects: state.projects.map((p) => ({ id: p.id, customerId: p.customerId, name: p.name })),
     activities: state.activities.map((a) => ({
       id: a.id,
       projectId: a.projectId,
@@ -468,13 +436,13 @@ export function buildWorkLogParseMessages(
     {
       role: 'system',
       text:
-        'You are Kimai AI Timesheet Parser. Convert natural-language freelance work notes into a strict JSON object {"entries":[...]} with no extra prose. ' +
-        'Each entry must include: date (YYYY-MM-DD), durationMinutes (positive integer), customerId, projectId, activityId, description (concise professional billing note), billable (boolean), tags (array of 1-3 short lowercase strings). ' +
-        'Always map to the best matching IDs from the provided workspace catalog.',
+        'You are Kimai AI Timesheet Parser. Convert natural-language work notes into a strict JSON object {"entries":[...]} with no extra prose. '
+        + 'Each entry must include: date (YYYY-MM-DD), durationMinutes (positive integer), customerId, projectId, activityId, description, billable (boolean), tags (array of short strings). '
+        + 'Always map to IDs from the real connected Kimai server catalog.',
     },
     {
       role: 'user',
-      text: `Workspace catalog:\n${JSON.stringify(catalog, null, 2)}\n\nWork log notes to parse:\n${workNotes.trim()}`,
+      text: `Kimai Server Catalog:\n${JSON.stringify(catalog, null, 2)}\n\nWork log notes:\n${workNotes.trim()}`,
     },
   ];
 }
@@ -509,17 +477,14 @@ export function buildClientReportMessages(options: {
 
   const instruction =
     options.mode === 'weekly-status'
-      ? 'Write a crisp, client-ready Weekly Status Summary grouped by project with: (1) Executive Highlights, (2) Work Completed by Project with exact logged hours, and (3) Next Steps / Open Items. Never invent hours or deliverables not present in the logs.'
-      : 'Write polished, invoice-ready Line-Item Narratives grouped by Customer and Project, showing concise professional descriptions, exact hours, hourly rates, and subtotals ready to paste into an invoice. Never invent hours or rates not present in the logs.';
+      ? 'Write a crisp, client-ready Weekly Status Summary grouped by project with exact logged hours. Never invent hours or deliverables not present in the Kimai logs.'
+      : 'Write polished, invoice-ready Line-Item Narratives grouped by Customer and Project with exact hours, rates, and subtotals. Never invent hours or rates.';
 
   return [
-    {
-      role: 'system',
-      text: `You are Kimai AI Client Report & Billing Assistant. ${instruction}`,
-    },
+    { role: 'system', text: `You are Kimai AI Client Report & Billing Assistant. ${instruction}` },
     {
       role: 'user',
-      text: `Period: ${options.periodLabel}\n${options.audienceNote ? `Additional note: ${options.audienceNote}\n` : ''}\nGrounded Timesheet Logs (${rows.length} entries):\n${JSON.stringify(rows, null, 2)}`,
+      text: `Period: ${options.periodLabel}\n${options.audienceNote ? `Additional note: ${options.audienceNote}\n` : ''}\nGrounded Kimai Server Timesheet Logs (${rows.length} entries):\n${JSON.stringify(rows, null, 2)}`,
     },
   ];
 }
@@ -536,22 +501,22 @@ async function streamBillingAssistantTurn(options: {
   | { readonly status: 'cancelled' }
   | { readonly status: 'failed'; readonly message: string }
 > {
-  const guardFn = options.requireRuntimeFn ?? guardNimiRuntime;
-  const runtime = await guardFn({
+  const startEpoch = getAccountEpoch();
+  const requireFn = options.requireRuntimeFn ?? requireNimiRuntime;
+  const runtime = await requireFn({
     feature: options.feature,
     action: 'ai',
     slotId: SLOT_BILLING_ASSISTANT,
-    signal: options.signal,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
 
+  if (startEpoch !== getAccountEpoch()) return { status: 'cancelled' };
   if (isNimiConnectionRequiredResult(runtime) || !runtime.ok) {
     return { status: 'connection-required' };
   }
 
   const { scope } = runtime;
-  if (options.signal?.aborted || scope.signal.aborted) {
-    return { status: 'cancelled' };
-  }
+  if (options.signal?.aborted || scope.signal.aborted) return { status: 'cancelled' };
 
   let fullText = '';
   let aborted = false;
@@ -572,7 +537,13 @@ async function streamBillingAssistantTurn(options: {
 
   try {
     for await (const event of stream as AsyncIterable<NimiLocalAppTextTurnEvent>) {
-      if (aborted || options.signal?.aborted || scope.signal.aborted) {
+      if (
+        aborted
+        || startEpoch !== getAccountEpoch()
+        || options.signal?.aborted
+        || scope.signal.aborted
+      ) {
+        cancelStream();
         return { status: 'cancelled' };
       }
       if (event.type === 'delta' && event.text) {
@@ -585,12 +556,20 @@ async function streamBillingAssistantTurn(options: {
           message: `${event.reasonCode || 'AI generation failed'}${hint}`,
         };
       } else if (event.type === 'completed') {
+        if (startEpoch !== getAccountEpoch()) return { status: 'cancelled' };
         return { status: 'completed', text: fullText };
       }
     }
-    return aborted ? { status: 'cancelled' } : { status: 'completed', text: fullText };
+    return aborted || startEpoch !== getAccountEpoch()
+      ? { status: 'cancelled' }
+      : { status: 'completed', text: fullText };
   } catch (error) {
-    if (aborted || options.signal?.aborted || scope.signal.aborted) {
+    if (
+      aborted
+      || startEpoch !== getAccountEpoch()
+      || options.signal?.aborted
+      || scope.signal.aborted
+    ) {
       return { status: 'cancelled' };
     }
     return {
@@ -621,21 +600,13 @@ export async function streamParseWorkLog(options: {
     onDelta: options.onDelta,
     requireRuntimeFn: options.requireRuntimeFn,
   });
+  if (result.status !== 'completed') return result;
 
-  if (result.status !== 'completed') {
-    return result;
-  }
-
-  const drafts = parseAiWorkLogResponse(
-    result.text,
-    options.state,
-    todayIso,
-    options.workNotes,
-  );
+  const drafts = parseAiWorkLogResponse(result.text, options.state, todayIso, options.workNotes);
   if (drafts.length === 0) {
     return {
       status: 'failed',
-      message: 'Could not extract any valid time entries from those notes. Include a duration such as "2.5h" or "45m".',
+      message: 'Could not extract any valid time entries. Include a duration such as "2.5h" or "45m".',
     };
   }
   return { status: 'completed', drafts, rawText: result.text };
@@ -652,12 +623,8 @@ export async function streamClientReport(options: {
   readonly requireRuntimeFn?: RequireRuntimeFn;
 }): Promise<StreamClientReportOutcome> {
   if (options.entries.length === 0) {
-    return {
-      status: 'failed',
-      message: 'No timesheet entries match the selected report scope.',
-    };
+    return { status: 'failed', message: 'No timesheet entries match the selected report scope.' };
   }
-
   const messages = buildClientReportMessages({
     entries: options.entries,
     state: options.state,
@@ -665,7 +632,6 @@ export async function streamClientReport(options: {
     periodLabel: options.periodLabel,
     audienceNote: options.audienceNote,
   });
-
   const result = await streamBillingAssistantTurn({
     feature:
       options.mode === 'weekly-status'
@@ -676,10 +642,6 @@ export async function streamClientReport(options: {
     onDelta: options.onDelta,
     requireRuntimeFn: options.requireRuntimeFn,
   });
-
-  if (result.status !== 'completed') {
-    return result;
-  }
-
+  if (result.status !== 'completed') return result;
   return { status: 'completed', report: result.text.trim() };
 }

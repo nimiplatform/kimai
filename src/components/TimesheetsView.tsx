@@ -25,11 +25,18 @@ import {
   getTodayIso,
   triggerFileDownload,
 } from '../kimai/calculations';
-import type { CurrencyCode, KimaiState, TimesheetEntry, TimesheetFilter } from '../kimai/types';
+import type {
+  CurrencyCode,
+  KimaiState,
+  TimesheetEntry,
+  TimesheetFilter,
+  VerifiedKimaiServerContext,
+} from '../kimai/types';
 import { recordIncomeInEzBookkeeping } from '../nimi/ezbookkeeping-consumer';
 
 export interface TimesheetsViewProps {
   readonly state: KimaiState;
+  readonly verifiedServer: VerifiedKimaiServerContext | null;
   readonly filter: TimesheetFilter;
   readonly onChangeFilter: (next: TimesheetFilter) => void;
   readonly onOpenCreate: () => void;
@@ -43,6 +50,7 @@ export interface TimesheetsViewProps {
 
 export function TimesheetsView({
   state,
+  verifiedServer,
   filter,
   onChangeFilter,
   onOpenCreate,
@@ -152,6 +160,17 @@ export function TimesheetsView({
     const scopeLabel = selectedCustomer ?? `${filteredEntries.length} logged session(s)`;
     const comment = `Kimai Freelance Income: ${scopeLabel} (${primaryCurrencySummary.billableHours.toFixed(2)}h)`;
 
+    const supportingEntries =
+      primaryCurrencySummary.unbilledRevenue > 0
+        ? unbilledFiltered.filter((e) => {
+            const cust = customerById.get(e.customerId);
+            return (cust?.currency ?? state.settings.defaultCurrency) === currency;
+          })
+        : filteredEntries.filter((e) => {
+            const cust = customerById.get(e.customerId);
+            return e.billable && (cust?.currency ?? state.settings.defaultCurrency) === currency;
+          });
+
     setLedgerBusy(true);
     setLedgerFeedback(null);
     const outcome = await recordIncomeInEzBookkeeping({
@@ -159,6 +178,8 @@ export function TimesheetsView({
       currency,
       comment,
       date: getTodayIso(),
+      verifiedServer,
+      sourceEntries: supportingEntries,
     });
     setLedgerBusy(false);
 
@@ -173,7 +194,7 @@ export function TimesheetsView({
       return;
     }
     setLedgerFeedback({
-      tone: outcome.status === 'failed' ? 'error' : 'info',
+      tone: outcome.status === 'failed' || outcome.status === 'blocked-unverified' ? 'error' : 'info',
       text: outcome.message,
     });
   };

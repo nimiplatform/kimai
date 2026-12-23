@@ -24,6 +24,7 @@ export const KIMAI_COLOR_SWATCHES = [
 
 export interface Customer {
   readonly id: string;
+  readonly serverId?: number;
   readonly name: string;
   readonly company: string;
   readonly contactEmail: string;
@@ -36,6 +37,7 @@ export interface Customer {
 
 export interface Project {
   readonly id: string;
+  readonly serverId?: number;
   readonly customerId: string;
   readonly name: string;
   readonly orderNumber: string;
@@ -49,6 +51,7 @@ export interface Project {
 
 export interface Activity {
   readonly id: string;
+  readonly serverId?: number;
   readonly projectId: string | null;
   readonly name: string;
   readonly hourlyRate: number | null;
@@ -60,6 +63,12 @@ export interface Activity {
 
 export interface TimesheetEntry {
   readonly id: string;
+  /** Authoritative Kimai 2 numeric ID on the connected server. */
+  readonly serverId?: number;
+  /** Origin of the real Kimai 2 server that produced this record. */
+  readonly sourceOrigin?: string;
+  /** Strictly true ONLY when fetched from or confirmed persisted by a real Kimai 2 server. */
+  readonly verifiedFromServer?: boolean;
   readonly customerId: string;
   readonly projectId: string;
   readonly activityId: string;
@@ -76,6 +85,7 @@ export interface TimesheetEntry {
 }
 
 export interface ActiveTimer {
+  readonly serverTimesheetId?: number;
   readonly startedAtIso: string;
   readonly customerId: string;
   readonly projectId: string;
@@ -103,6 +113,31 @@ export interface KimaiState {
   readonly timesheets: readonly TimesheetEntry[];
   readonly activeTimer: ActiveTimer | null;
   readonly settings: KimaiSettings;
+}
+
+export function createEmptyKimaiState(theme: ThemePreference = 'system'): KimaiState {
+  return {
+    version: 1,
+    customers: [],
+    projects: [],
+    activities: [],
+    timesheets: [],
+    activeTimer: null,
+    settings: {
+      defaultCurrency: 'USD',
+      defaultHourlyRate: 100,
+      weekStartDay: 'monday',
+      weeklyTargetHours: 40,
+      theme,
+    },
+  };
+}
+
+export interface VerifiedKimaiServerContext {
+  readonly sourceKind: 'live-kimai-server';
+  readonly serverOrigin: string;
+  readonly serverLabel: string;
+  readonly serverVersion: string | null;
 }
 
 export interface TimesheetFilter {
@@ -140,7 +175,7 @@ export interface WeeklyProjectRow {
   readonly customerId: string;
   readonly customerName: string;
   readonly color: string;
-  readonly dailySeconds: readonly number[]; // length 7
+  readonly dailySeconds: readonly number[];
   readonly totalSeconds: number;
   readonly billableSeconds: number;
   readonly revenue: number;
@@ -148,7 +183,7 @@ export interface WeeklyProjectRow {
 }
 
 export interface WeeklyGridData {
-  readonly weekDates: readonly string[]; // length 7 YYYY-MM-DD
+  readonly weekDates: readonly string[];
   readonly rows: readonly WeeklyProjectRow[];
   readonly dailyTotalSeconds: readonly number[];
   readonly dailyBillableSeconds: readonly number[];
@@ -211,3 +246,5 @@ export interface ReportSummary {
   readonly byCustomer: readonly CustomerRevenueRow[];
   readonly byProject: readonly ProjectRevenueRow[];
 }
+
+export const KIMAI_THEME_STORAGE_KEY = 'nimi.kimai.theme.v1';
