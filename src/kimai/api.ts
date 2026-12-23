@@ -55,6 +55,108 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   return body as T;
 }
 
+export function formatKimaiDurationHours(hours: number | null | undefined): string {
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0) {
+    return '0:00';
+  }
+  const totalMinutes = Math.round(hours * 60);
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  return `${wholeHours}:${String(remMinutes).padStart(2, '0')}`;
+}
+
+async function resolveKimaiColorForWrite(
+  proxyBaseUrl: string,
+  rawColor: string | undefined,
+  fetchImpl: typeof fetch,
+): Promise<string | undefined> {
+  const candidate = typeof rawColor === 'string' ? rawColor.trim() : '';
+  if (!/^#[0-9a-f]{3,8}$/i.test(candidate)) return undefined;
+  const candidateLower = candidate.toLowerCase();
+
+  try {
+    const res = await fetchImpl(`${proxyBaseUrl}/api/config/colors`, {
+      headers: { accept: 'application/json' },
+    });
+    if (res.ok) {
+      const body = (await res.json()) as unknown;
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const values = Object.values(body as Record<string, unknown>).filter(
+          (v): v is string => typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v.trim()),
+        );
+        if (values.length === 0) return candidate;
+        const matched = values.find((v) => v.trim().toLowerCase() === candidateLower);
+        return matched ? matched.trim() : undefined;
+      }
+      if (Array.isArray(body) && body.length === 0) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Fall through to official Kimai default theme swatch allowlist check.
+  }
+
+  return KIMAI_COLOR_SWATCHES.find((c) => c.toLowerCase() === candidateLower);
+}
+
+async function ensureKimaiTags(
+  proxyBaseUrl: string,
+  tags: readonly string[] | undefined,
+  fetchImpl: typeof fetch,
+): Promise<string[]> {
+  if (!tags || tags.length === 0) return [];
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(trimmed);
+  }
+  if (cleaned.length === 0) return [];
+
+  const existing = new Set<string>();
+  try {
+    const listRes = await fetchImpl(`${proxyBaseUrl}/api/tags`, {
+      headers: { accept: 'application/json' },
+    });
+    if (listRes.ok) {
+      const rawList = (await listRes.json()) as unknown;
+      if (Array.isArray(rawList)) {
+        for (const item of rawList) {
+          if (typeof item === 'string' && item.trim()) {
+            existing.add(item.trim().toLowerCase());
+          } else if (
+            item
+            && typeof item === 'object'
+            && typeof (item as { name?: unknown }).name === 'string'
+          ) {
+            existing.add((item as { name: string }).name.trim().toLowerCase());
+          }
+        }
+      }
+    }
+  } catch {
+    // Best-effort lookup before attempting creation.
+  }
+
+  for (const name of cleaned) {
+    if (existing.has(name.toLowerCase())) continue;
+    try {
+      await fetchImpl(`${proxyBaseUrl}/api/tags`, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ name, visible: true }),
+      });
+    } catch {
+      // Ignore if tag creation is restricted for non-admin Kimai users.
+    }
+  }
+  return cleaned;
+}
+
 export function mapKimaiCustomer(raw: Record<string, unknown>, idx = 0): Customer {
   const serverId = typeof raw.id === 'number' ? raw.id : Number.parseInt(String(raw.id ?? 0), 10);
   return {
@@ -68,7 +170,7 @@ export function mapKimaiCustomer(raw: Record<string, unknown>, idx = 0): Custome
       typeof raw.hourlyRate === 'number' && Number.isFinite(raw.hourlyRate)
         ? raw.hourlyRate
         : 0,
-    color: pickColor(raw.color, idx),
+    color: pickColor(raw.color ?? raw['color-safe'], idx),
     visible: raw.visible !== false,
     comment: typeof raw.comment === 'string' ? raw.comment : '',
   };
@@ -102,7 +204,7 @@ export function mapKimaiProject(raw: Record<string, unknown>, idx = 0): Project 
       typeof raw.hourlyRate === 'number' && Number.isFinite(raw.hourlyRate) ? raw.hourlyRate : null,
     timeBudgetHours: timeBudgetSec !== null ? Math.round((timeBudgetSec / 3600) * 100) / 100 : null,
     moneyBudget: moneyBudgetVal,
-    color: pickColor(raw.color, idx),
+    color: pickColor(raw.color ?? raw['color-safe'], idx),
     visible: raw.visible !== false,
     comment: typeof raw.comment === 'string' ? raw.comment : '',
   };
@@ -125,7 +227,7 @@ export function mapKimaiActivity(raw: Record<string, unknown>, idx = 0): Activit
     hourlyRate:
       typeof raw.hourlyRate === 'number' && Number.isFinite(raw.hourlyRate) ? raw.hourlyRate : null,
     billableDefault: raw.billable !== false,
-    color: pickColor(raw.color, idx),
+    color: pickColor(raw.color ?? raw['color-safe'], idx),
     visible: raw.visible !== false,
     comment: typeof raw.comment === 'string' ? raw.comment : '',
   };
@@ -304,15 +406,15 @@ export async function startKimaiActiveTimer(
 ): Promise<ActiveTimer> {
   const projectNum = Number.parseInt(input.projectId, 10);
   const activityNum = Number.parseInt(input.activityId, 10);
+  const tags = await ensureKimaiTags(proxyBaseUrl, input.tags, fetchImpl);
   const res = await fetchImpl(`${proxyBaseUrl}/api/timesheets`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
     body: JSON.stringify({
-      begin: new Date().toISOString(),
       project: projectNum,
       activity: activityNum,
       description: input.description.trim() || null,
-      tags: input.tags?.join(',') || '',
+      tags: tags.join(','),
       billable: input.billable,
     }),
   });
@@ -352,6 +454,7 @@ export async function createKimaiTimesheet(
 ): Promise<TimesheetEntry> {
   const beginIso = `${entry.date}T${entry.startTime}:00`;
   const endIso = `${entry.date}T${entry.endTime}:00`;
+  const tags = await ensureKimaiTags(proxyBaseUrl, entry.tags, fetchImpl);
   const res = await fetchImpl(`${proxyBaseUrl}/api/timesheets`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -361,7 +464,7 @@ export async function createKimaiTimesheet(
       project: Number.parseInt(entry.projectId, 10),
       activity: Number.parseInt(entry.activityId, 10),
       description: entry.description,
-      tags: entry.tags.join(','),
+      tags: tags.join(','),
       billable: entry.billable,
       exported: entry.exported,
       ...(entry.hourlyRateOverride !== null ? { hourlyRate: entry.hourlyRateOverride } : {}),
@@ -389,7 +492,10 @@ export async function updateKimaiTimesheet(
   if (entry.projectId) payload.project = Number.parseInt(entry.projectId, 10);
   if (entry.activityId) payload.activity = Number.parseInt(entry.activityId, 10);
   if (entry.description !== undefined) payload.description = entry.description;
-  if (entry.tags !== undefined) payload.tags = entry.tags.join(',');
+  if (entry.tags !== undefined) {
+    const tags = await ensureKimaiTags(proxyBaseUrl, entry.tags, fetchImpl);
+    payload.tags = tags.join(',');
+  }
   if (entry.billable !== undefined) payload.billable = entry.billable;
   if (entry.exported !== undefined) payload.exported = entry.exported;
   if (entry.hourlyRateOverride !== undefined && entry.hourlyRateOverride !== null) {
@@ -431,6 +537,7 @@ export async function createKimaiCustomer(
   data: Omit<Customer, 'id'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Customer> {
+  const color = await resolveKimaiColorForWrite(proxyBaseUrl, data.color, fetchImpl);
   const res = await fetchImpl(`${proxyBaseUrl}/api/customers`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -441,7 +548,7 @@ export async function createKimaiCustomer(
       currency: data.currency,
       country: 'US',
       timezone: 'UTC',
-      color: data.color,
+      ...(color ? { color } : {}),
       visible: data.visible,
       comment: data.comment,
     }),
@@ -454,6 +561,7 @@ export async function createKimaiProject(
   data: Omit<Project, 'id'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Project> {
+  const color = await resolveKimaiColorForWrite(proxyBaseUrl, data.color, fetchImpl);
   const res = await fetchImpl(`${proxyBaseUrl}/api/projects`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -461,9 +569,9 @@ export async function createKimaiProject(
       name: data.name,
       customer: Number.parseInt(data.customerId, 10),
       orderNumber: data.orderNumber || null,
-      timeBudget: data.timeBudgetHours ? Math.round(data.timeBudgetHours * 3600) : 0,
+      timeBudget: formatKimaiDurationHours(data.timeBudgetHours),
       budget: data.moneyBudget ?? 0,
-      color: data.color,
+      ...(color ? { color } : {}),
       visible: data.visible,
       comment: data.comment,
     }),
@@ -476,6 +584,7 @@ export async function createKimaiActivity(
   data: Omit<Activity, 'id'>,
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Activity> {
+  const color = await resolveKimaiColorForWrite(proxyBaseUrl, data.color, fetchImpl);
   const res = await fetchImpl(`${proxyBaseUrl}/api/activities`, {
     method: 'POST',
     headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -483,7 +592,7 @@ export async function createKimaiActivity(
       name: data.name,
       project: data.projectId ? Number.parseInt(data.projectId, 10) : null,
       billable: data.billableDefault,
-      color: data.color,
+      ...(color ? { color } : {}),
       visible: data.visible,
       comment: data.comment,
     }),

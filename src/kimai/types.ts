@@ -11,15 +11,15 @@ export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
 };
 
 export const KIMAI_COLOR_SWATCHES = [
-  '#206bc4',
-  '#2fb344',
-  '#ae3ec9',
-  '#f76707',
-  '#0ca678',
-  '#d63939',
-  '#4263eb',
-  '#f59f00',
-  '#64748b',
+  '#1e90ff',
+  '#008000',
+  '#800080',
+  '#ffa500',
+  '#008080',
+  '#ff0000',
+  '#0000ff',
+  '#ffd700',
+  '#808080',
 ] as const;
 
 export interface Customer {

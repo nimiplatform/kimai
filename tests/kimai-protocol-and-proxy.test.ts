@@ -17,8 +17,12 @@ import {
   TIMESHEETS_LIST_UNBILLED_OP,
 } from '../src-electron/kimai-timesheets-companion';
 import {
+  createKimaiActivity,
+  createKimaiCustomer,
+  createKimaiProject,
   createKimaiTimesheet,
   deleteKimaiTimesheetConfirmed,
+  formatKimaiDurationHours,
   startKimaiActiveTimer,
   stopKimaiActiveTimer,
   syncKimaiWorkspace,
@@ -368,5 +372,117 @@ describe('Kimai 2 REST API Protocol, safeStorage, Safety Guard & Zero-Demo Ledge
         new AbortController().signal,
       ),
     ).rejects.toThrow('KIMAI_NOT_CONNECTED');
+  });
+
+  it('handles Kimai 2.77 ColorChoiceType, DurationType H:MM timeBudget, server-side timer begin, and tag pre-creation', async () => {
+    server = await startIsolatedKimaiTestServer();
+    const allowlist = new KimaiServerOriginAllowlist(null, [server.baseUrl]);
+    const store = new KimaiConnectionStore(null, allowlist, createMockCipher(true));
+    await store.save({
+      serverUrl: server.baseUrl,
+      apiToken: server.bearerToken,
+      authMode: 'bearer',
+    });
+
+    const rendererOrigin = INTERNAL_KIMAI_COMPANION_ORIGIN;
+    const proxyBaseUrl = encodeKimaiProxyBaseUrl(server.baseUrl, rendererOrigin);
+    const proxyFetch: typeof fetch = (input, init) => {
+      const req = new Request(input instanceof Request ? input : String(input), {
+        ...init,
+        headers: {
+          ...Object.fromEntries(new Headers(init?.headers).entries()),
+          origin: rendererOrigin,
+        },
+      });
+      return handleKimaiProxyRequest(req, {
+        allowlist,
+        getActiveAuthHeaders: (origin) => store.getAuthHeadersForOrigin(origin),
+        getActiveServerBasePath: (origin) => store.getBasePathnameForOrigin(origin),
+        rendererOrigin,
+      });
+    };
+
+    expect(formatKimaiDurationHours(20)).toBe('20:00');
+    expect(formatKimaiDurationHours(1.5)).toBe('1:30');
+    expect(formatKimaiDurationHours(null)).toBe('0:00');
+
+    // Out-of-palette color is omitted so Kimai ColorChoiceType accepts creation & falls back to color-safe
+    const customer = await createKimaiCustomer(
+      proxyBaseUrl,
+      {
+        name: 'Color Guard Client',
+        company: 'Color Guard LLC',
+        contactEmail: 'cg@example.com',
+        currency: 'USD',
+        hourlyRate: 100,
+        color: '#206bc4',
+        visible: true,
+        comment: '',
+      },
+      proxyFetch,
+    );
+    expect(customer.serverId).toBeGreaterThan(500);
+    expect(customer.color).toBe('#718096');
+
+    // Project timeBudgetHours=1.5 is sent as "1:30" (DurationType), persisted as 5400s -> maps back to 1.5h
+    const project = await createKimaiProject(
+      proxyBaseUrl,
+      {
+        customerId: customer.id,
+        name: 'Budget Hours Project',
+        orderNumber: 'ORD-1',
+        hourlyRate: null,
+        timeBudgetHours: 1.5,
+        moneyBudget: 500,
+        color: '#008000',
+        visible: true,
+        comment: '',
+      },
+      proxyFetch,
+    );
+    expect(project.timeBudgetHours).toBe(1.5);
+    expect(project.color).toBe('#008000');
+
+    const activity = await createKimaiActivity(
+      proxyBaseUrl,
+      {
+        projectId: project.id,
+        name: 'Audit Activity',
+        hourlyRate: null,
+        billableDefault: true,
+        color: '#ae3ec9',
+        visible: true,
+        comment: '',
+      },
+      proxyFetch,
+    );
+    expect(activity.serverId).toBeGreaterThan(500);
+
+    // Creating a timesheet with a brand-new tag pre-creates the tag via POST /api/tags so Kimai persists it
+    const entry = await createKimaiTimesheet(
+      proxyBaseUrl,
+      new URL(server.baseUrl).origin,
+      {
+        customerId: customer.id,
+        projectId: project.id,
+        activityId: activity.id,
+        date: '2026-12-23',
+        startTime: '09:00',
+        endTime: '10:00',
+        durationSeconds: 3600,
+        description: 'Tagged work',
+        tags: ['brand-new-tag'],
+        billable: true,
+        exported: false,
+        hourlyRateOverride: 100,
+      },
+      new Map([[project.id, project]]),
+      proxyFetch,
+    );
+    expect(entry.tags).toEqual(['brand-new-tag']);
+
+    // DELETE /api/tags remains blocked by fail-closed safety policy
+    const deleteTag = await proxyFetch(`${proxyBaseUrl}/api/tags/1`, { method: 'DELETE' });
+    expect(deleteTag.status).toBe(403);
   });
 });

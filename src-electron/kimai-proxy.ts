@@ -858,6 +858,9 @@ export function enforceKimaiSafetyPolicy(
       if (rel.length === 2 && normalizedMethod === 'POST') return null;
       if (rel.length === 3 && isNumericId && normalizedMethod === 'PATCH') return null;
     }
+    if (resource === 'tags' && rel.length === 2 && normalizedMethod === 'POST') {
+      return null;
+    }
   }
 
   return Response.json(

@@ -32,6 +32,20 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
   const legacyToken = 'legacy_kimai_secret_1234';
   const requests: Array<{ readonly method: string; readonly path: string }> = [];
 
+  const themeColors: Record<string, string> = {
+    Dodger: '#1e90ff',
+    Green: '#008000',
+    Purple: '#800080',
+    Orange: '#ffa500',
+    Teal: '#008080',
+    Red: '#ff0000',
+    Blue: '#0000ff',
+    Gold: '#ffd700',
+    Gray: '#808080',
+  };
+  const allowedColorSet = new Set(Object.values(themeColors).map((c) => c.toLowerCase()));
+  const existingTags = new Set<string>(['backend']);
+
   const customers = [
     {
       id: 11,
@@ -40,7 +54,8 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
       email: 'billing@real-client.example',
       currency: 'EUR',
       hourlyRate: 140,
-      color: '#206bc4',
+      color: '#1e90ff',
+      'color-safe': '#1e90ff',
       visible: true,
       comment: 'Primary enterprise client',
     },
@@ -55,7 +70,8 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
       hourlyRate: 150,
       timeBudget: 3600 * 40,
       budget: 6000,
-      color: '#2fb344',
+      color: '#008000',
+      'color-safe': '#008000',
       visible: true,
       comment: '',
     },
@@ -68,7 +84,8 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
       name: 'Backend Engineering',
       hourlyRate: null,
       billable: true,
-      color: '#4263eb',
+      color: '#0000ff',
+      'color-safe': '#0000ff',
       visible: true,
       comment: '',
     },
@@ -133,12 +150,46 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
       return;
     }
 
+    if (method === 'GET' && url.pathname === '/api/config/colors') {
+      sendJson(200, themeColors);
+      return;
+    }
+
+    if (method === 'GET' && url.pathname === '/api/tags') {
+      sendJson(200, [...existingTags]);
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/tags') {
+      const body = await readJson(req);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name) {
+        sendJson(400, { code: 400, message: 'Validation Failed' });
+        return;
+      }
+      existingTags.add(name);
+      sendJson(200, { id: ++nextId, name, visible: body.visible !== false, color: null, 'color-safe': '#85144b' });
+      return;
+    }
+
     if (method === 'GET' && url.pathname === '/api/customers') {
       sendJson(200, customers);
       return;
     }
     if (method === 'POST' && url.pathname === '/api/customers') {
       const body = await readJson(req);
+      if (
+        typeof body.color === 'string'
+        && body.color.trim()
+        && !allowedColorSet.has(body.color.trim().toLowerCase())
+      ) {
+        sendJson(400, {
+          code: 400,
+          message: 'Validation Failed',
+          errors: { children: { color: { errors: ['The selected choice is invalid.'] } } },
+        });
+        return;
+      }
+      const color = typeof body.color === 'string' && body.color.trim() ? body.color.trim() : null;
       const created = {
         id: ++nextId,
         name: String(body.name || 'New Customer'),
@@ -146,11 +197,12 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
         email: String(body.email || ''),
         currency: String(body.currency || 'USD'),
         hourlyRate: 120,
-        color: String(body.color || '#206bc4'),
+        color,
+        'color-safe': color ?? '#718096',
         visible: true,
         comment: String(body.comment || ''),
       };
-      customers.push(created);
+      customers.push(created as never);
       sendJson(200, created);
       return;
     }
@@ -159,8 +211,81 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
       sendJson(200, projects);
       return;
     }
+    if (method === 'POST' && url.pathname === '/api/projects') {
+      const body = await readJson(req);
+      if (
+        typeof body.color === 'string'
+        && body.color.trim()
+        && !allowedColorSet.has(body.color.trim().toLowerCase())
+      ) {
+        sendJson(400, {
+          code: 400,
+          message: 'Validation Failed',
+          errors: { children: { color: { errors: ['The selected choice is invalid.'] } } },
+        });
+        return;
+      }
+      let timeBudgetSec = 0;
+      if (typeof body.timeBudget === 'string') {
+        const match = /^(\d+):(\d{2})$/u.exec(body.timeBudget.trim());
+        if (match) {
+          timeBudgetSec = Number(match[1]) * 3600 + Number(match[2]) * 60;
+        } else if (Number.isFinite(Number(body.timeBudget))) {
+          timeBudgetSec = Math.round(Number(body.timeBudget) * 3600);
+        }
+      } else if (typeof body.timeBudget === 'number' && Number.isFinite(body.timeBudget)) {
+        timeBudgetSec = Math.round(body.timeBudget * 3600);
+      }
+      const color = typeof body.color === 'string' && body.color.trim() ? body.color.trim() : null;
+      const created = {
+        id: ++nextId,
+        customer: Number(body.customer) || 11,
+        name: String(body.name || 'New Project'),
+        orderNumber: typeof body.orderNumber === 'string' ? body.orderNumber : '',
+        hourlyRate: null,
+        timeBudget: timeBudgetSec,
+        budget: typeof body.budget === 'number' ? body.budget : 0,
+        color,
+        'color-safe': color ?? '#718096',
+        visible: body.visible !== false,
+        comment: String(body.comment || ''),
+      };
+      projects.push(created as never);
+      sendJson(200, created);
+      return;
+    }
     if (method === 'GET' && url.pathname === '/api/activities') {
       sendJson(200, activities);
+      return;
+    }
+    if (method === 'POST' && url.pathname === '/api/activities') {
+      const body = await readJson(req);
+      if (
+        typeof body.color === 'string'
+        && body.color.trim()
+        && !allowedColorSet.has(body.color.trim().toLowerCase())
+      ) {
+        sendJson(400, {
+          code: 400,
+          message: 'Validation Failed',
+          errors: { children: { color: { errors: ['The selected choice is invalid.'] } } },
+        });
+        return;
+      }
+      const color = typeof body.color === 'string' && body.color.trim() ? body.color.trim() : null;
+      const created = {
+        id: ++nextId,
+        project: typeof body.project === 'number' ? body.project : null,
+        name: String(body.name || 'New Activity'),
+        hourlyRate: null,
+        billable: body.billable !== false,
+        color,
+        'color-safe': color ?? '#718096',
+        visible: body.visible !== false,
+        comment: String(body.comment || ''),
+      };
+      activities.push(created as never);
+      sendJson(200, created);
       return;
     }
 
@@ -208,7 +333,10 @@ export async function startIsolatedKimaiTestServer(): Promise<StartedKimaiTestSe
         exported: body.exported === true,
         tags:
           typeof body.tags === 'string' && body.tags.trim()
-            ? body.tags.split(',').map((s) => s.trim()).filter(Boolean)
+            ? body.tags
+                .split(',')
+                .map((s) => s.trim())
+                .filter((s) => Boolean(s) && existingTags.has(s))
             : [],
       };
       timesheets.unshift(created);
