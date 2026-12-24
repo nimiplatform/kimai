@@ -34,6 +34,6 @@ Click **AI Assistant** whenever you want on-demand help from your Nimi Runtime `
 
 ## Help & Upstream Project
 
-- Kimai Companion issues: https://github.com/nimiplatform/kimai/issues
+- Kimai Companion issues: [Nimi Issues](https://github.com/nimiplatform/nimi/issues)
 - Upstream Kimai 2 project (AGPL-3.0-or-later): https://github.com/kimai/kimai
 - Kimai REST API documentation: https://www.kimai.org/documentation/rest-api.html
